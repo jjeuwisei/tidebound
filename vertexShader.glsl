@@ -3,7 +3,10 @@ layout(location = 0) in vec2 pos;
 
 void main()
 {
-  gl_Position = vec4((pos.x + 99)/ 480 - 1,
-      1.0 - (pos.y + 99)/ 270, 0.0, 1.0);
-  // gl_Position = vec4(pos, 0.0, 1.0);
+  vec2 gameRes = vec2(960.0f, 540.0f);
+  vec2 normalized = pos / gameRes;
+  vec2 ndc = normalized * 2.0 - 1.0;
+  ndc.y = -ndc.y;
+
+  gl_Position = vec4(ndc, 0.0, 1.0);
 }
