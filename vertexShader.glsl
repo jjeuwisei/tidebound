@@ -1,5 +1,8 @@
 #version 330 core
 layout(location = 0) in vec2 pos;
+layout(location = 1) in vec3 color;
+
+out vec3 colorOut;
 
 void main()
 {
@@ -7,6 +10,7 @@ void main()
   vec2 normalized = pos / gameRes;
   vec2 ndc = normalized * 2.0 - 1.0;
   ndc.y = -ndc.y;
+  colorOut = color;
 
   gl_Position = vec4(ndc, 0.0, 1.0);
 }
