@@ -1,6 +1,7 @@
 #define SDL_MAIN_HANDLED
 #include <SDL.h>
 #include <SDL_opengl.h>
+#include <SDL_image.h>
 #include <stdio.h>
 #include <stdint.h>
 
@@ -31,6 +32,12 @@ typedef struct
   vec2 pos;
   vec3 color;
 } vertices;
+typedef struct
+{
+  vec2 pos;
+  vec2 uv;
+} sprite_vertices;
+
 static vec2 Vec2(float x, float y)
 {
   return (vec2){x, y};
@@ -79,16 +86,19 @@ typedef struct
 static int enemyListIndex;
 static float accumulator;
 static float cooldown = .2f;
-static void spawn_enemy(game *Game)
+static int spawn_enemy(game *Game, int count)
 {
   enemy *Enemy = Game->enemyList;
-  if(enemyListIndex == 20) return;
+  int vcount = count;
+  if(enemyListIndex == 20) return vcount;
   if(accumulator >= .5f) 
   {
-    Enemy[enemyListIndex] = (enemy){Vec2(0, 0), 200.0f, 1, 1, 2};
+    Enemy[enemyListIndex] = (enemy){Game->waypointList[0], 200.0f, 1, 1, 2};
     accumulator -= .5f;
     enemyListIndex++;
+    vcount += 1;
   }
+  return vcount;
 }
 
 static void update_enemy(game *Game, size_t enemyListCount, const vec2 *target, size_t targetcount, float dt)
@@ -182,17 +192,18 @@ enum
   COLS = GAME_HEIGHT / TILE,
 } Data;
 
-static int count;
-static void Box(vec2 data, vertices *store, int width, int height, vec3 color)
+static int Box(vec2 data, vertices *store, int width, int height, int count, vec3 color)
 {
+  int vcount = count;
   int dx[] = {0, 1, 1, 0, 0, 1};
   int dy[] = {0, 0, 1, 0, 1, 1};
-  for(size_t i = 0; i < 6; ++i, ++count)
+  for(size_t i = 0; i < 6; ++i, ++vcount)
   {
     store[i].pos = Vec2(data.x + dx[i] * width, data.y + dy[i] * height);
     store[i].color = color;
     // set_map(store[i], tileMap, unit);
   }
+  return vcount;
 }
 
 static void reset_game(game *Game)
@@ -210,8 +221,8 @@ static void process_input()
   printf("keypress\n");
 }
 
-static void draw_path
-(vec2 *waypoints, vertices *store, int waypointsCount, int width,
+static int draw_path
+(vec2 *waypoints, vertices *store, int waypointsCount, int width, int count,
     vec3 color)
 {
   vec2 first;
@@ -242,8 +253,29 @@ static void draw_path
     store[write++] = (vertices){p2, color};
     store[write++] = (vertices){p3, color};
   }
-  count += write;
+  return count + write;
 }
+
+static int Sprite_Quad(vec2 pos, sprite_vertices *store, 
+    int width, int height, int spritecount)
+{
+  int scount = spritecount;
+  vec2 p0 = pos;
+  vec2 p1 = Vec2(pos.x + width, pos.y);
+  vec2 p2 = Vec2(pos.x + width, pos.y + height);
+  vec2 p3 = Vec2(pos.x, pos.y + height);
+  int dx[] = {0, 1, 1, 0, 0, 1};
+  int dy[] = {0, 0, 1, 0, 1, 1};
+
+  for(int i = 0; i < 6; ++i, ++scount)
+  {
+    store[i] = (sprite_vertices)
+    {Vec2(pos.x + (width * dx[i]), pos.y + (height * dy[i])), 
+    Vec2(dx[i], dy[i])};
+  }
+  return scount;
+}
+
 int main()
 {
   SDL_SetMainReady();
@@ -281,8 +313,10 @@ int main()
     SDL_Quit();
     return 1;
   }
-
   int vsync = SDL_GL_SetSwapInterval(1) == 0;
+  glEnable(GL_BLEND);
+  glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+
   const vec2 enemyWaypoints[] = {
     {   0.0f,  30.0f }, // 0: Entrance (top-left edge)
     { 150.0f,  30.0f }, // 1: Move right
@@ -303,13 +337,14 @@ int main()
   size_t enemyListCount = arraycount(enemyList);
 
   vertices vertex[2048 * 6] = {};
+  sprite_vertices SpriteVertices[2048 * 6] = {};
   game Game = {};
   Game.enemyList = enemyList;
   Game.waypointList = enemyWaypoints;
   Game.lives = 1;
-  int map[COLS][ROWS] = {};
 
   load_gl();
+
   GLuint vbo, vao;
   GenBuffers(1, &vbo);
   BindBuffer(GL_ARRAY_BUFFER, vbo);
@@ -318,9 +353,32 @@ int main()
   EnableVertexAttribArray(0);
   VertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, sizeof(vertices), (void *)0);
   EnableVertexAttribArray(1);
-  VertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, sizeof(vertices), (void *)(offsetof(vertices, color)));
+  VertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, sizeof(vertices), 
+      (void *)(offsetof(vertices, color)));
   GLuint shader = BuildProgram("vertexShader.glsl", "fragmentShader.glsl");
-  UseProgram(shader);
+
+  GLuint SpriteVbo, SpriteVao;
+  GenBuffers(1, &SpriteVbo);
+  BindBuffer(GL_ARRAY_BUFFER, SpriteVbo);
+  GenVertexArrays(1, &SpriteVao);
+  BindVertexArray(SpriteVao);
+  EnableVertexAttribArray(0);
+  VertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, sizeof(sprite_vertices), 
+      (void *)0);
+  EnableVertexAttribArray(1);
+  VertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, sizeof(sprite_vertices), 
+      (void *)(offsetof(sprite_vertices, uv)));
+
+  GLuint SpriteShader = BuildProgram("spritevertex.glsl", "spritefragment.glsl");
+  UseProgram(SpriteShader);
+  if((IMG_Init(IMG_INIT_PNG) & IMG_INIT_PNG) != IMG_INIT_PNG)
+  {
+      fprintf(stderr, "PNG initialization failed: %s\n", IMG_GetError());
+      return 1;
+  }
+  GLuint texture = Load_Texture("enemy2.png");
+  Uniform1i(GetUniformLocation(SpriteShader, "SpriteTexture"), 0);
+
 
   int running = 1;
   Uint64 last = SDL_GetPerformanceCounter();
@@ -355,14 +413,17 @@ int main()
     glClearColor(0.213, 0.213, 0.213, 1.0);
     glClear(GL_COLOR_BUFFER_BIT);
 
-    // glEnable(GL_SCISSOR_TEST);
-    // glScissor(x, y, width, height);
-    // glClearColor(0.69, 0.69, 0.69, 1.0);
-    // glClear(GL_COLOR_BUFFER_BIT);
-    // glDisable(GL_SCISSOR_TEST);
+#if DEBUG_BUILD
+    glEnable(GL_SCISSOR_TEST);
+    glScissor(x, y, width, height);
+    glClearColor(0.69, 0.69, 0.69, 1.0);
+    glClear(GL_COLOR_BUFFER_BIT);
+    glDisable(GL_SCISSOR_TEST);
+#endif
 
+    int count = 0;
     // start_game(&Game);
-    spawn_enemy(&Game);
+    spawn_enemy(&Game, count);
     update_enemy(&Game, enemyListCount, enemyWaypoints, waypointsCount, dt);
     if(cooldown <= 0.0f)
     {
@@ -370,32 +431,55 @@ int main()
       cooldown += .2f;
     }
     // printf("Lives: %d\n", Game.lives);
-    count = 0;
     for(int y = 0; y < tile_y; ++y)
     {
       for(int x = 0; x < tile_x; ++x)
       {
-        Box(Vec2(x * TILE, y * TILE), &vertex[count], TILE, TILE, (vec3){0.49f, 0.23f, 0.123f});
+        count = Box(Vec2(x * TILE, y * TILE), &vertex[count], TILE, TILE, count, (vec3){0.49f, 0.23f, 0.123f});
       }
     }
 
-    draw_path(enemyWaypoints, &vertex[count], waypointsCount, TILE, (vec3){0.49f, 0.0f, 0.49f});
+    count = draw_path(enemyWaypoints, &vertex[count], waypointsCount, TILE, count, (vec3){0.49f, 0.0f, 0.49f});
     for(size_t i = 0; i < waypointsCount; ++i)
     {
-      Box(Vec2(enemyWaypoints[i].x - 15,enemyWaypoints[i].y - 15), &vertex[count], 30, 30, (vec3){1.0f, 1.0f, 0.0f});
+      count = Box(Vec2(enemyWaypoints[i].x - 15,enemyWaypoints[i].y - 15), &vertex[count], 30, 30, count, (vec3){1.0f, 1.0f, 0.0f});
     }
 
+#if DEBUG_BUILD
     for(int i = 0; i < 20; i++)
     {
       if(!enemyList[i].alive) continue;
-      Box(enemyList[i].pos, &vertex[count], 20, 20, (vec3){1.0f, 0.0f, 0.0f});
+      count = Box(enemyList[i].pos, &vertex[count], 20, 20, count, (vec3){1.0f, 0.0f, 0.0f});
     }
+#endif
     //tower
-    Box(tower, &vertex[count], 10, 10, (vec3){0.0f, 1.0f, 0.0f});
+    count = Box(tower, &vertex[count], 10, 10, count, (vec3){0.0f, 1.0f, 0.0f});
 
+    BindVertexArray(vao);
+    BindBuffer(GL_ARRAY_BUFFER, vbo);
     BufferData(GL_ARRAY_BUFFER, count * sizeof(vertices), vertex, GL_DYNAMIC_DRAW);
-
+    UseProgram(shader);
     glDrawArrays(GL_TRIANGLES, 0, count);
+
+    int SpriteCount = 0;
+    for(int i = 0; i < enemyListCount; ++i)
+    {
+      if(!enemyList[i].alive) continue;
+      SpriteCount = Sprite_Quad(Vec2(enemyList[i].pos.x - 12, enemyList[i].pos.y),
+            &SpriteVertices[SpriteCount], 24, 24, SpriteCount);
+    }
+
+    // if(SpriteCount > 0)
+    // {
+      BindVertexArray(SpriteVao);
+      BindBuffer(GL_ARRAY_BUFFER, SpriteVbo);
+      BufferData(GL_ARRAY_BUFFER, SpriteCount * sizeof(sprite_vertices), SpriteVertices, GL_DYNAMIC_DRAW);
+
+      UseProgram(SpriteShader);
+      glBindTexture(GL_TEXTURE_2D, texture);
+
+      glDrawArrays(GL_TRIANGLES, 0, SpriteCount);
+    // }
 
     SDL_GL_SwapWindow(window);
     if(!vsync) SDL_Delay(16);

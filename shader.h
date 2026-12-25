@@ -57,4 +57,44 @@ static GLuint BuildProgram(const char *vertexPath, const char *fragmentPath)
 
   return program;
 }
+
+static GLuint Load_Texture(const char *filename)
+{
+  SDL_Surface *image = IMG_Load(filename);
+  if(!image) 
+  {
+    fprintf(stderr, "Error reading image: %s\n", IMG_GetError());
+    return 0;
+  }
+
+  SDL_Surface *rgba = SDL_ConvertSurfaceFormat(image, SDL_PIXELFORMAT_RGBA32, 0);
+
+  SDL_FreeSurface(image);
+  if(!rgba)
+  {
+    fprintf(stderr, "Error converting format: %s", SDL_GetError());
+    return 0;
+  }
+
+  GLuint texture;
+  glGenTextures(1, &texture);
+  glBindTexture(GL_TEXTURE_2D, texture);
+
+  glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+
+  glTexImage2D( GL_TEXTURE_2D, 0, GL_RGBA8, rgba->w, rgba->h, 0, GL_RGBA, 
+      GL_UNSIGNED_BYTE, rgba->pixels);
+
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+
+  glBindTexture(GL_TEXTURE_2D, 0);
+
+  SDL_FreeSurface(rgba);
+
+  return texture;
+}
 #endif
