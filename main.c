@@ -222,7 +222,7 @@ static void process_input()
 }
 
 static int draw_path
-(vec2 *waypoints, vertices *store, int waypointsCount, int width, int count,
+(const vec2 *waypoints, vertices *store, int waypointsCount, int width, int count,
     vec3 color)
 {
   vec2 first;
@@ -291,6 +291,43 @@ static void Draw_Sprite_Batch(GLuint vbo, GLuint vao, GLuint texture,
 
   glBindTexture(GL_TEXTURE_2D, texture);
   glDrawArrays(GL_TRIANGLES, 0, spritecount);
+}
+
+static int Draw_Textured_Path(const vec2 *waypoints, int waypointscount, 
+    sprite_vertices *store, int width, int repeatlength, int spritecount)
+{
+  float halfWidth = width * 0.5f;
+  float DistanceAlongPath = 0.0f;
+  for(int i = 0; i + 1 < waypointscount; ++i)
+  {
+    vec2 first = waypoints[i];
+    vec2 second = waypoints[i + 1];
+    vec2 displacement = Sub(second, first);
+    float lengthSq = dot(displacement, displacement);
+    if(lengthSq <= 0.0001f) continue;
+    float SegmentLength = sqrtf(lengthSq);
+
+    vec2 perpendicular = Vec2(-displacement.y, displacement.x);
+    vec2 norm = normalize(perpendicular);
+    vec2 offset = Mul(norm, halfWidth);
+    
+    vec2 p0 = Add(first, offset);
+    vec2 p1 = Sub(first, offset);
+    vec2 p2 = Sub(second, offset);
+    vec2 p3 = Add(second, offset);
+
+    float v0 = DistanceAlongPath / repeatlength;
+    float v1 = (DistanceAlongPath + SegmentLength) / repeatlength;
+    store[spritecount++] = (sprite_vertices){p0, Vec2(0, v0)};
+    store[spritecount++] = (sprite_vertices){p1, Vec2(1, v0)};
+    store[spritecount++] = (sprite_vertices){p2, Vec2(1, v1)};
+    store[spritecount++] = (sprite_vertices){p0, Vec2(0, v0)};
+    store[spritecount++] = (sprite_vertices){p2, Vec2(1, v1)};
+    store[spritecount++] = (sprite_vertices){p3, Vec2(0, v1)};
+    
+    DistanceAlongPath += SegmentLength;
+  }
+  return spritecount;
 }
 
 int main()
@@ -393,10 +430,11 @@ int main()
       fprintf(stderr, "PNG initialization failed: %s\n", IMG_GetError());
       return 1;
   }
-  GLuint texture = Load_Texture("enemy2.png");
-  GLuint towers = Load_Texture("tower.png");
+  GLuint TextureEnemy = Load_Texture("./assets/enemy2.png");
+  GLuint TextureTower = Load_Texture("./assets/tower.png"); 
+  GLuint TextureGround = Load_Texture("./assets/ground.png");
+  GLuint TexturePath = Load_Texture("./assets/path.png");
   Uniform1i(GetUniformLocation(SpriteShader, "SpriteTexture"), 0);
-
 
   int running = 1;
   Uint64 last = SDL_GetPerformanceCounter();
@@ -448,37 +486,45 @@ int main()
       tower_hit(tower, Game.enemyList);
       cooldown += .2f;
     }
-    // printf("Lives: %d\n", Game.lives);
+
+    int SpriteCount = 0;
     for(int y = 0; y < tile_y; ++y)
     {
       for(int x = 0; x < tile_x; ++x)
       {
-        count = Box(Vec2(x * TILE, y * TILE), &vertex[count], TILE, TILE, count, (vec3){0.49f, 0.23f, 0.123f});
+        SpriteCount = Sprite_Quad(Vec2(x * TILE, y * TILE), SpriteVertices, 
+            Vec2(0, 0), Vec2(1, 1), TILE, TILE, SpriteCount);
       }
     }
+    Draw_Sprite_Batch(SpriteVao, SpriteVbo, TextureGround, SpriteShader, 
+        SpriteVertices, SpriteCount);
 
-    count = draw_path(enemyWaypoints, &vertex[count], waypointsCount, TILE, count, (vec3){0.49f, 0.0f, 0.49f});
-    for(size_t i = 0; i < waypointsCount; ++i)
-    {
-      count = Box(Vec2(enemyWaypoints[i].x - 15,enemyWaypoints[i].y - 15), &vertex[count], 30, 30, count, (vec3){1.0f, 1.0f, 0.0f});
-    }
-
-#if DEBUG_BUILD
-    for(int i = 0; i < 20; i++)
-    {
-      if(!enemyList[i].alive) continue;
-      count = Box(enemyList[i].pos, &vertex[count], 20, 20, count, (vec3){1.0f, 0.0f, 0.0f});
-    }
-#endif
-    //tower
-
-    BindVertexArray(vao);
-    BindBuffer(GL_ARRAY_BUFFER, vbo);
-    BufferData(GL_ARRAY_BUFFER, count * sizeof(vertices), vertex, GL_DYNAMIC_DRAW);
-    UseProgram(shader);
-    glDrawArrays(GL_TRIANGLES, 0, count);
-
-    int SpriteCount = 0;
+    SpriteCount = 0;
+    SpriteCount = Draw_Textured_Path(enemyWaypoints, waypointsCount, 
+        SpriteVertices, TILE, TILE, SpriteCount);
+    Draw_Sprite_Batch(SpriteVao, SpriteVbo, TexturePath, SpriteShader, 
+        SpriteVertices, SpriteCount);
+//     for(size_t i = 0; i < waypointsCount; ++i)
+//     {
+//       count = Box(Vec2(enemyWaypoints[i].x - 15,enemyWaypoints[i].y - 15), &vertex[count], 30, 30, count, (vec3){1.0f, 1.0f, 0.0f});
+//     }
+//
+// #if DEBUG_BUILD
+//     for(int i = 0; i < 20; i++)
+//     {
+//       if(!enemyList[i].alive) continue;
+//       count = Box(enemyList[i].pos, &vertex[count], 20, 20, count, (vec3){1.0f, 0.0f, 0.0f});
+//     }
+// #endif
+//     //tower
+//
+//     BindVertexArray(vao);
+//     BindBuffer(GL_ARRAY_BUFFER, vbo);
+//     BufferData(GL_ARRAY_BUFFER, count * sizeof(vertices), vertex, GL_DYNAMIC_DRAW);
+//     UseProgram(shader);
+//     glDrawArrays(GL_TRIANGLES, 0, count);
+//
+    SpriteCount = 0;
     for(int i = 0; i < enemyListCount; ++i)
     {
       if(!enemyList[i].alive) continue;
@@ -486,18 +532,14 @@ int main()
             enemyList[i].pos.y - 12), SpriteVertices, Vec2(0,0), 
           Vec2(1,1), 24, 24, SpriteCount);
     }
+    Draw_Sprite_Batch(SpriteVao, SpriteVbo, TextureEnemy, SpriteShader, SpriteVertices, SpriteCount);
+
+    SpriteCount = 0;
     SpriteCount = Sprite_Quad(Vec2(tower.x - 15, tower.y - 15), SpriteVertices,
         Vec2(0,0), Vec2(1,1), 30, 30, SpriteCount);
+    Draw_Sprite_Batch(SpriteVao, SpriteVbo, TextureTower, SpriteShader, SpriteVertices, SpriteCount);
 
-    Draw_Sprite_Batch(SpriteVao, SpriteVbo, texture, SpriteShader, SpriteVertices, SpriteCount);
-    // BindVertexArray(SpriteVao);
-    // BindBuffer(GL_ARRAY_BUFFER, SpriteVbo);
-    // BufferData(GL_ARRAY_BUFFER, SpriteCount * sizeof(sprite_vertices), SpriteVertices, GL_DYNAMIC_DRAW);
-    //
-    // UseProgram(SpriteShader);
-    // glBindTexture(GL_TEXTURE_2D, texture);
-    // glDrawArrays(GL_TRIANGLES, 0, SpriteCount);
-    //
+
     SDL_GL_SwapWindow(window);
     if(!vsync) SDL_Delay(16);
   }
