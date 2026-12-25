@@ -256,24 +256,41 @@ static int draw_path
   return count + write;
 }
 
-static int Sprite_Quad(vec2 pos, sprite_vertices *store, 
-    int width, int height, int spritecount)
+static int Sprite_Quad(vec2 position, sprite_vertices *store, vec2 UvMin, vec2 UvMax, 
+    int width, int height, int count)
 {
-  int scount = spritecount;
-  vec2 p0 = pos;
-  vec2 p1 = Vec2(pos.x + width, pos.y);
-  vec2 p2 = Vec2(pos.x + width, pos.y + height);
-  vec2 p3 = Vec2(pos.x, pos.y + height);
-  int dx[] = {0, 1, 1, 0, 0, 1};
-  int dy[] = {0, 0, 1, 0, 1, 1};
+  vec2 p0 = position;
+  vec2 p1 = Vec2(position.x + width, position.y);
+  vec2 p2 = Vec2(position.x + width, position.y + height);
+  vec2 p3 = Vec2(position.x, position.y + height);
+  
+  vec2 uv0 = UvMin;
+  vec2 uv1 = Vec2(UvMax.x, UvMin.y);
+  vec2 uv2 = UvMax;
+  vec2 uv3 = Vec2(UvMin.x, UvMax.y);
 
-  for(int i = 0; i < 6; ++i, ++scount)
+  vec2 pos[] = {p0, p1, p2, p0, p2, p3};
+  vec2 uv[] = {uv0, uv1, uv2, uv0, uv2, uv3};
+
+  for(int i = 0; i < 6; ++i)
   {
-    store[i] = (sprite_vertices)
-    {Vec2(pos.x + (width * dx[i]), pos.y + (height * dy[i])), 
-    Vec2(dx[i], dy[i])};
+    store[count] = (sprite_vertices) {pos[i], uv[i]};
+    ++count;
   }
-  return scount;
+  return count;
+}
+
+static void Draw_Sprite_Batch(GLuint vbo, GLuint vao, GLuint texture, 
+    GLuint program, const sprite_vertices *spritevertices, int spritecount)
+{
+  BindBuffer(GL_ARRAY_BUFFER, vbo);
+  BufferData(GL_ARRAY_BUFFER, spritecount * sizeof(sprite_vertices), spritevertices, 
+      GL_DYNAMIC_DRAW);
+  BindVertexArray(vao);
+  UseProgram(program);
+
+  glBindTexture(GL_TEXTURE_2D, texture);
+  glDrawArrays(GL_TRIANGLES, 0, spritecount);
 }
 
 int main()
@@ -377,6 +394,7 @@ int main()
       return 1;
   }
   GLuint texture = Load_Texture("enemy2.png");
+  GLuint towers = Load_Texture("tower.png");
   Uniform1i(GetUniformLocation(SpriteShader, "SpriteTexture"), 0);
 
 
@@ -453,7 +471,6 @@ int main()
     }
 #endif
     //tower
-    count = Box(tower, &vertex[count], 10, 10, count, (vec3){0.0f, 1.0f, 0.0f});
 
     BindVertexArray(vao);
     BindBuffer(GL_ARRAY_BUFFER, vbo);
@@ -465,22 +482,22 @@ int main()
     for(int i = 0; i < enemyListCount; ++i)
     {
       if(!enemyList[i].alive) continue;
-      SpriteCount = Sprite_Quad(Vec2(enemyList[i].pos.x - 12, enemyList[i].pos.y),
-            &SpriteVertices[SpriteCount], 24, 24, SpriteCount);
+      SpriteCount = Sprite_Quad(Vec2(enemyList[i].pos.x - 12, 
+            enemyList[i].pos.y - 12), SpriteVertices, Vec2(0,0), 
+          Vec2(1,1), 24, 24, SpriteCount);
     }
+    SpriteCount = Sprite_Quad(Vec2(tower.x - 15, tower.y - 15), SpriteVertices,
+        Vec2(0,0), Vec2(1,1), 30, 30, SpriteCount);
 
-    // if(SpriteCount > 0)
-    // {
-      BindVertexArray(SpriteVao);
-      BindBuffer(GL_ARRAY_BUFFER, SpriteVbo);
-      BufferData(GL_ARRAY_BUFFER, SpriteCount * sizeof(sprite_vertices), SpriteVertices, GL_DYNAMIC_DRAW);
-
-      UseProgram(SpriteShader);
-      glBindTexture(GL_TEXTURE_2D, texture);
-
-      glDrawArrays(GL_TRIANGLES, 0, SpriteCount);
-    // }
-
+    Draw_Sprite_Batch(SpriteVao, SpriteVbo, texture, SpriteShader, SpriteVertices, SpriteCount);
+    // BindVertexArray(SpriteVao);
+    // BindBuffer(GL_ARRAY_BUFFER, SpriteVbo);
+    // BufferData(GL_ARRAY_BUFFER, SpriteCount * sizeof(sprite_vertices), SpriteVertices, GL_DYNAMIC_DRAW);
+    //
+    // UseProgram(SpriteShader);
+    // glBindTexture(GL_TEXTURE_2D, texture);
+    // glDrawArrays(GL_TRIANGLES, 0, SpriteCount);
+    //
     SDL_GL_SwapWindow(window);
     if(!vsync) SDL_Delay(16);
   }
